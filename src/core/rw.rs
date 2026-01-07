@@ -1,5 +1,6 @@
 use super::ShaderType;
 use core::mem::MaybeUninit;
+use std::iter;
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Error)]
@@ -44,6 +45,7 @@ impl<B: BufferMut> Writer<B> {
 
     #[inline]
     pub fn advance(&mut self, amount: usize) {
+        self.cursor.buffer.advance(self.cursor.pos, amount);
         self.cursor.advance(amount);
     }
 
@@ -123,6 +125,7 @@ impl<B> Cursor<B> {
             pos: offset,
         }
     }
+
     #[inline]
     fn advance(&mut self, amount: usize) {
         self.pos += amount;
@@ -194,6 +197,8 @@ pub trait BufferRef {
 
 pub trait BufferMut {
     fn capacity(&self) -> usize;
+
+    fn advance(&mut self, offset: usize, amount: usize) {}
 
     fn write<const N: usize>(&mut self, offset: usize, val: &[u8; N]);
 
@@ -282,6 +287,23 @@ impl BufferMut for [MaybeUninit<u8>] {
     #[inline]
     fn capacity(&self) -> usize {
         self.len()
+    }
+
+    #[inline]
+    fn advance(&mut self, offset: usize, amount: usize) {
+        const CHUNK: [u8; 64] = [0u8; _];
+        let mut amount = amount;
+        let mut offset = offset;
+        while amount > 0 {
+            let size = amount.min(CHUNK.len());
+            self.write_slice(offset, &CHUNK[..size]);
+            amount -= size;
+            offset += size;
+        }
+        // self.write_slice(
+        //     offset,
+        //     iter::repeat_n(0, amount).collect::<Vec<_>>().as_ref(),
+        // );
     }
 
     #[inline]
@@ -409,6 +431,10 @@ macro_rules! impl_buffer_mut_for_wrappers {
             #[inline]
             fn capacity(&self) -> usize {
                 T::capacity(self)
+            }
+
+            fn advance(&mut self, offset: usize, amount: usize) {
+                T::advance(self,  offset, amount);
             }
 
             #[inline]
